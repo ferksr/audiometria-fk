@@ -8,4 +8,4 @@ Específico del proyecto:
 - Niveles siempre relativos (0 dB = tope de seguridad). Nunca llamarlos dB HL.
 - Los errores generales no se muestran hasta Resultados.
 - Datos solo en el dispositivo (IndexedDB). No agregar servidores ni analítica.
-- `sw.js`: al agregar un archivo, sumarlo a ASSETS y subir la versión de CACHE.
+- `sw.js`: red primero con copia offline. Al agregar un archivo, sumarlo a ASSETS y subir la versión de CACHE.
