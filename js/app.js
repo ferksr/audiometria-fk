@@ -10,6 +10,7 @@ const audio = new AudioEngine();
 const C = { blue: '#6fa3e8', violet: '#a98be0', cyan: '#7fd3dc', crimson: '#e07a8f' };
 const PERIODS = [[0, 'Siempre'], [30, '30 días'], [90, '90 días'], [365, '1 año']];
 const fmtDate = (ts) => new Date(ts).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' });
+const nErr = (n) => `${n} ${n === 1 ? 'error' : 'errores'}`;
 const monthLabel = (k) => { const [y, m] = k.split('-'); return new Date(+y, +m - 1, 1).toLocaleDateString('es-AR', { month: 'long', year: 'numeric' }); };
 let timer = null, run = null, cleanup = () => {};
 
@@ -119,7 +120,7 @@ function phase(phaseId, meas, queue = []) {
       const st = run.tick();
       bar.style.width = `${(Math.max(0, run.index) / run.total) * 100}%`;
       if (st === 'done') {
-        meas.phases.push({ phase: phaseId, trials: run.results });
+        meas.phases.push({ phase: phaseId, trials: run.results, errors: run.errors });
         meas.errors += run.errors;
         queue.length ? intro(queue[0], meas, queue.slice(1)) : finish(meas);
       }
@@ -213,7 +214,7 @@ async function history() {
     const q = (s) => app.querySelector(s);
     const drawAvg = () => {
       const sel = filterPeriod(sessions, days);
-      q('#count').textContent = `${sel.length} ${sel.length === 1 ? 'medición' : 'mediciones'} · ${sumErrors(sel)} errores generales en total`;
+      q('#count').textContent = `${sel.length} ${sel.length === 1 ? 'medición' : 'mediciones'} · ${nErr(sumErrors(sel))} ${sumErrors(sel) === 1 ? 'general' : 'generales'} en total`;
       const avg = sel.length ? averageSessions(sel) : {};
       for (const ear of ['L', 'R']) renderChart(q(`#h${ear}`), [
         { color: C.blue, data: avg[`1|${ear}`] || {} }, { color: C.violet, data: avg[`${ear === 'L' ? 2 : 3}|${ear}`] || {} }]);
@@ -238,9 +239,19 @@ async function history() {
       q('#scrub').value = pos;
     };
     const drawList = () => {
-      q('#list').innerHTML = sessions.slice().reverse().map((s) => `<div><span>${fmtDate(s.startedAt)} <span class="muted">· ${s.errors} errores</span></span><button class="link" data-id="${s.id}">Borrar</button></div>`).join('') || '<p class="muted">Todavía no hay mediciones.</p>';
+      q('#list').innerHTML = sessions.slice().reverse().map((s) => `<div class="item"><div class="top"><span>${fmtDate(s.startedAt)} <span class="muted">· ${nErr(s.errors)}</span></span><button class="link" data-id="${s.id}">Borrar medición</button></div><div class="phases">${s.phases.map((p) => `<button class="link" data-id="${s.id}" data-ph="${p.phase}">Borrar fase ${p.phase}</button>`).join('')}</div></div>`).join('') || '<p class="muted">Todavía no hay mediciones.</p>';
       q('#list').querySelectorAll('button').forEach((b) => b.addEventListener('click', async () => {
-        if (b.dataset.armed) { await deleteSession(b.dataset.id); sessions = await allSessions(); drawAll(); } else { b.dataset.armed = 1; b.textContent = 'Tocá de nuevo para borrar'; }
+        if (!b.dataset.armed) { b.dataset.armed = 1; b.dataset.label = b.textContent; b.textContent = 'Tocá de nuevo para borrar'; return; }
+        const s = sessions.find((x) => x.id === b.dataset.id);
+        const ph = +b.dataset.ph;
+        if (!ph || s.phases.length <= 1) await deleteSession(s.id);
+        else {
+          const gone = s.phases.find((p) => p.phase === ph);
+          s.phases = s.phases.filter((p) => p.phase !== ph);
+          s.errors = Math.max(0, s.errors - (gone.errors || 0));
+          await saveSession(s);
+        }
+        sessions = await allSessions(); drawAll();
       }));
     };
     const drawAll = () => { drawAvg(); drawTrend(); drawList(); };

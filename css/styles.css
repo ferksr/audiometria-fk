@@ -51,6 +51,10 @@ svg .axis { fill: var(--muted); font-size: 10px; }
 .legend i.d { border-top-style: dashed; }
 .stat { display: flex; justify-content: space-between; align-items: baseline; }
 .list { display: flex; flex-direction: column; }
+.list > .item { flex-direction: column; align-items: stretch; gap: 2px; }
+.item .top { display: flex; justify-content: space-between; align-items: center; }
+.item .phases { display: flex; flex-wrap: wrap; gap: 4px; }
+.item .phases button { padding: 4px 8px 4px 0; font-size: 13px; }
 .list > div { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
 input[type=range] { width: 100%; accent-color: var(--violet); }
 .ear-tag { display: inline-block; font-size: 13px; color: var(--muted); }
