@@ -1,6 +1,7 @@
 # Roadmap
 
 ## Next
+- T-004 Ajustes tras la primera prueba: error por lado equivocado, prueba más rápida y fases sueltas (hecho en local, falta subir).
 - T-002 Prueba real en celular: verificar con auriculares que cada tono sale por el oído correcto y ajustar tope, ritmo y ruido.
 - T-003 Publicación en GitHub Pages: pendiente de que exista el repo remoto.
 

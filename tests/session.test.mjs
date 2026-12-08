@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PhaseRun, buildTrials } from '../js/session.js';
-import { FREQS, START_DB, RATE_DB_S } from '../js/config.js';
+import { FREQS, START_DB, RATE_DB_S, DELAY_MIN_S, DELAY_MAX_S } from '../js/config.js';
 
 const mkAudio = () => ({ calls: [], playTone(a) { this.calls.push(['tone', a]); }, stopTone() { this.calls.push(['stop']); }, setNoise(e) { this.calls.push(['noise', e]); }, stopAll() { this.calls.push(['all']); } });
 const seeded = (seed = 1) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -47,22 +47,24 @@ test('tocar antes del delay es error general y no cierra el estímulo', () => {
   assert.equal(h.run.press('L'), 'early');
   assert.equal(h.run.errors, 1); assert.equal(h.run.results.length, 0); assert.equal(h.run.state, 'delay');
 });
-test('lado equivocado es error general y el estímulo sigue', () => {
+test('lado equivocado es error general, descarta el estímulo y pasa al siguiente', () => {
   const h = setup(1); h.run.start(); toRamp(h);
-  const wrong = h.run.cur.ear === 'L' ? 'R' : 'L'; h.adv(2);
+  const first = h.run.index, wrong = h.run.cur.ear === 'L' ? 'R' : 'L'; h.adv(1);
   assert.equal(h.run.press(wrong), 'wrong');
-  assert.equal(h.run.errors, 1); assert.equal(h.run.results.length, 0); assert.equal(h.run.state, 'ramp');
+  assert.equal(h.run.errors, 1); assert.equal(h.run.state, 'gap');
+  assert.equal(h.run.results.length, 1); assert.equal(h.run.results[0].invalid, true); assert.equal(h.run.results[0].level, null);
+  toTrial(h); assert.equal(h.run.index, first + 1);
 });
 test('sin respuesta llega al tope (0 dB) y se marca', () => {
   const h = setup(2); h.run.start(); toRamp(h);
-  h.adv(60 / RATE_DB_S + 0.1);
+  h.adv(-START_DB / RATE_DB_S + 0.1);
   assert.equal(h.run.results[0].level, 0); assert.equal(h.run.results[0].noResp, true);
 });
-test('el delay está entre 1 y 4 segundos', () => {
+test('el delay está dentro del rango configurado', () => {
   const h = setup(1, seeded(3)); h.run.start();
   for (let i = 0; i < 6; i++) {
     toTrial(h); const d = h.run.cur.rampStart - h.run.cur.t0;
-    assert.ok(d >= 1 && d <= 4, `delay ${d}`);
+    assert.ok(d >= DELAY_MIN_S && d <= DELAY_MAX_S, `delay ${d}`);
     toRamp(h); h.run.press(h.run.cur.ear);
   }
 });

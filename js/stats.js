@@ -10,7 +10,7 @@ export function summarize(session) {
       const key = `${ph.phase}|${ear}`;
       out[key] = {};
       for (const f of FREQS) {
-        const v = ph.trials.filter((t) => t.ear === ear && t.freq === f).map((t) => t.level);
+        const v = ph.trials.filter((t) => t.ear === ear && t.freq === f && !t.invalid && t.level != null).map((t) => t.level);
         if (v.length) out[key][f] = mean(v);
       }
     }

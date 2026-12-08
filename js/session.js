@@ -78,9 +78,9 @@ export class PhaseRun {
     return this.state;
   }
 
-  _finish(level, noResp) {
+  _finish(level, noResp, invalid = false) {
     this.audio.stopTone();
-    this.results.push({ ear: this.cur.ear, freq: this.cur.freq, level, noResp });
+    this.results.push({ ear: this.cur.ear, freq: this.cur.freq, level, noResp, ...(invalid ? { invalid: true } : {}) });
     this.cur = null;
     this._gap();
   }
@@ -93,7 +93,11 @@ export class PhaseRun {
       if (this.state === 'gap') { this.errors += 1; return 'early'; }
       return 'ignored';
     }
-    if (side !== 'ANY' && side !== this.cur.ear) { this.errors += 1; return 'wrong'; }
+    if (side !== 'ANY' && side !== this.cur.ear) {
+      this.errors += 1;
+      this._finish(null, false, true); // se descarta el estímulo y se pasa al siguiente
+      return 'wrong';
+    }
     const level = Math.min(0, START_DB + RATE_DB_S * (this.now() - this.cur.rampStart));
     this._finish(level, false);
     return 'hit';

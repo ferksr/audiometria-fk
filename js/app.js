@@ -1,4 +1,4 @@
-import { PHASES, EAR_NAME, CALIBRATION_DB } from './config.js';
+import { PHASES, EAR_NAME, CALIBRATION_DB, RATE_DB_S, START_DB } from './config.js';
 import { AudioEngine } from './audio.js';
 import { PhaseRun } from './session.js';
 import { saveSession, deleteSession, allSessions, exportJson, importJson } from './store.js';
@@ -33,11 +33,29 @@ async function home() {
     <div class="stack">
       <button class="primary" id="start">Empezar</button>
       <button id="hist">Historial${n ? ` (${n})` : ''}</button>
-    </div>`, () => { on('#start', calibration); on('#hist', history); });
+    </div>`, () => { on('#start', chooser); on('#hist', history); });
+}
+
+/* ---------- Elegir qué hacer ---------- */
+function chooser() {
+  show(`
+    <div class="stack"><h2>¿Qué querés hacer?</h2><p class="muted">Podés hacer la sesión completa o una sola fase. Las fases sueltas también entran en el historial.</p></div>
+    <div class="stack">
+      <button class="primary" data-ph="1,2,3">Sesión completa<br><span class="sub">Las 3 fases, alrededor de 7 minutos</span></button>
+      <button data-ph="1">Fase 1: ambos oídos</button>
+      <button data-ph="2">Fase 2: solo oído izquierdo</button>
+      <button data-ph="3">Fase 3: solo oído derecho</button>
+    </div>
+    <div class="grow"></div>
+    <button class="link" id="back">Volver</button>`,
+  () => {
+    app.querySelectorAll('[data-ph]').forEach((b) => b.addEventListener('click', () => calibration(b.dataset.ph.split(',').map(Number))));
+    on('#back', home);
+  });
 }
 
 /* ---------- Calibración ---------- */
-function calibration() {
+function calibration(queue) {
   let playing = false;
   show(`
     <div class="stack"><h2>Volumen</h2>
@@ -52,8 +70,8 @@ function calibration() {
       if (playing) audio.playReference(CALIBRATION_DB); else audio.stopAll();
       app.querySelector('#play').textContent = playing ? 'Detener' : 'Reproducir';
     });
-    on('#ok', async () => { await audio.init(); audio.stopAll(); const meas = { startedAt: Date.now(), phases: [], errors: 0 }; intro(1, meas); });
-    on('#back', () => { audio.stopAll(); home(); });
+    on('#ok', async () => { await audio.init(); audio.stopAll(); const meas = { startedAt: Date.now(), phases: [], errors: 0, cfg: { rate: RATE_DB_S, start: START_DB } }; intro(queue[0], meas, queue.slice(1)); });
+    on('#back', () => { audio.stopAll(); chooser(); });
     cleanup = () => audio.stopAll();
   });
 }
@@ -64,16 +82,16 @@ const INTRO = {
   2: ['Solo oído izquierdo', 'Ahora los sonidos llegan solo al oído izquierdo. En el derecho vas a oír ruido: ignoralo. Tocá «Lo escuché» apenas percibas el tono.'],
   3: ['Solo oído derecho', 'Igual que antes, pero ahora los sonidos llegan solo al oído derecho y el ruido va en el izquierdo. Tocá «Lo escuché» apenas percibas el tono.'],
 };
-function intro(phaseId, meas) {
+function intro(phaseId, meas, queue = []) {
   const [title, text] = INTRO[phaseId];
   show(`
-    <div class="stack"><span class="muted">Fase ${phaseId} de 3</span><h2>${title}</h2><p>${text}</p></div>
+    <div class="stack"><span class="muted">Fase ${phaseId}</span><h2>${title}</h2><p>${text}</p></div>
     <div class="grow"></div>
     <div class="stack"><button class="primary" id="go">Empezar fase</button><button class="link" id="quit">Salir</button></div>`,
-  () => { on('#go', () => phase(phaseId, meas)); on('#quit', home); });
+  () => { on('#go', () => phase(phaseId, meas, queue)); on('#quit', home); });
 }
 
-function phase(phaseId, meas) {
+function phase(phaseId, meas, queue = []) {
   const p = PHASES.find((x) => x.id === phaseId);
   run = new PhaseRun({ phaseId, audio, now: () => audio.now() });
   const pads = phaseId === 1
@@ -103,7 +121,7 @@ function phase(phaseId, meas) {
       if (st === 'done') {
         meas.phases.push({ phase: phaseId, trials: run.results });
         meas.errors += run.errors;
-        phaseId < 3 ? intro(phaseId + 1, meas) : finish(meas);
+        queue.length ? intro(queue[0], meas, queue.slice(1)) : finish(meas);
       }
     }, 30);
     cleanup = () => { document.removeEventListener('keydown', key); document.removeEventListener('visibilitychange', vis); run && run.abort(); };
@@ -117,15 +135,16 @@ async function finish(meas) {
 }
 
 /* ---------- Resultados ---------- */
+// Solo se dibujan las fases que se hicieron en esta medición.
 function earSeries(summary, avg, ear) {
   const noisePhase = ear === 'L' ? 2 : 3;
   const s = [];
-  if (avg) {
-    s.push({ color: C.blue, dashed: true, data: avg[`1|${ear}`] || {} });
-    s.push({ color: C.violet, dashed: true, data: avg[`${noisePhase}|${ear}`] || {} });
+  for (const [ph, color] of [[1, C.blue], [noisePhase, C.violet]]) {
+    const key = `${ph}|${ear}`;
+    if (!summary[key]) continue;
+    if (avg && avg[key]) s.push({ color, dashed: true, data: avg[key] });
+    s.push({ color, data: summary[key] });
   }
-  s.push({ color: C.blue, data: summary[`1|${ear}`] || {} });
-  s.push({ color: C.violet, data: summary[`${noisePhase}|${ear}`] || {} });
   return s;
 }
 const legend = (items) => `<div class="legend">${items.map(([c, t, d]) => `<span><i class="${d ? 'd' : ''}" style="border-color:${c}"></i>${t}</span>`).join('')}</div>`;
@@ -145,35 +164,44 @@ async function results(meas) {
       ${legend([[C.blue, 'Ambos oídos'], [C.violet, 'Un oído con ruido en el otro'], ['#9aa0aa', 'Discontinua: promedio anterior', true]])}
       <p class="muted">Más arriba es oír más bajito. Los valores son relativos a tu auricular y a tu volumen: sirven para comparar con tus otras mediciones, no son dB clínicos.</p>
     </div>
-    <div class="stack"><button class="primary" id="hist">Ver historial y tendencias</button><button class="link" id="home">Inicio</button></div>`,
+    <div class="stack"><button class="primary" id="hist">Ver historial y tendencias</button><button class="link" id="home">Inicio</button><button class="link" id="del">Borrar esta medición</button></div>`,
   () => {
     const summary = summarize(meas);
     const draw = () => {
       const sel = filterPeriod(all, days);
       const avg = sel.length ? averageSessions(sel) : null;
       app.querySelector('#avgnote').textContent = sel.length ? `${sel.length} ${sel.length === 1 ? 'medición' : 'mediciones'} en el promedio.` : 'Todavía no hay mediciones anteriores en este período.';
-      renderChart(app.querySelector('#cL'), earSeries(summary, avg, 'L'));
-      renderChart(app.querySelector('#cR'), earSeries(summary, avg, 'R'));
+      for (const ear of ['L', 'R']) {
+        const ser = earSeries(summary, avg, ear);
+        app.querySelector(`#c${ear}`).closest('.card').hidden = !ser.length;
+        renderChart(app.querySelector(`#c${ear}`), ser);
+      }
     };
     app.querySelectorAll('#seg button').forEach((b) => b.addEventListener('click', () => {
       days = +b.dataset.d; app.querySelectorAll('#seg button').forEach((x) => x.setAttribute('aria-pressed', x === b)); draw();
     }));
     draw();
     on('#hist', history); on('#home', home);
+    on('#del', async (e) => {
+      const b = e.currentTarget;
+      if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = 'Tocá de nuevo para borrarla'; return; }
+      await deleteSession(meas.id); home();
+    });
   });
 }
 
 /* ---------- Historial y tendencias ---------- */
 async function history() {
   let sessions = await allSessions();
-  let days = 0, pos = 0, playing = false, raf = 0, last = 0;
+  let days = 0, pos = 0, playing = false, raf = 0, last = 0, tph = 1;
   show(`
     <div class="stack"><h1>Historial</h1><p class="muted" id="count"></p></div>
     <div class="stack"><div class="seg" id="seg">${PERIODS.map(([d, t]) => `<button aria-pressed="${d === 0}" data-d="${d}">${t}</button>`).join('')}</div>
       <p class="muted">Promedio del período elegido.</p></div>
     ${earCard('L', 'hL')}${earCard('R', 'hR')}
     <div class="stack" id="trend"><h2>Tendencia</h2>
-      <p class="muted">Cómo fue cambiando el promedio mes a mes (solo fase 1).</p>
+      <p class="muted">Cómo fue cambiando el promedio mes a mes.</p>
+      <div class="seg" id="tseg">${[[1, 'Fase 1'], [2, 'Fase 2'], [3, 'Fase 3']].map(([d, t]) => `<button aria-pressed="${d === 1}" data-p="${d}">${t}</button>`).join('')}</div>
       ${earCard('L', 'tL')}${earCard('R', 'tR')}
       <div class="row" style="align-items:center"><button class="small" id="play" style="flex:0 0 96px">Reproducir</button><input type="range" id="scrub" min="0" max="0" step="0.01" value="0" aria-label="Mes"></div>
       <p class="muted" id="tlabel"></p></div>
@@ -190,17 +218,20 @@ async function history() {
       for (const ear of ['L', 'R']) renderChart(q(`#h${ear}`), [
         { color: C.blue, data: avg[`1|${ear}`] || {} }, { color: C.violet, data: avg[`${ear === 'L' ? 2 : 3}|${ear}`] || {} }]);
     };
-    const frames = () => monthlyFrames(sessions);
+    const tears = () => PHASES.find((p) => p.id === tph).ears;
+    const frames = () => monthlyFrames(sessions.filter((s) => s.phases.some((p) => p.phase === tph)));
     const drawTrend = () => {
       const fr = frames();
-      if (!fr.length) { q('#trend').hidden = true; return; }
-      q('#trend').hidden = false;
+      q('#trend').hidden = !sessions.length;
+      for (const ear of ['L', 'R']) q(`#t${ear}`).closest('.card').hidden = !tears().includes(ear) || !fr.length;
+      if (!fr.length) { q('#tlabel').textContent = 'Todavía no hay mediciones de esta fase.'; q('#scrub').max = 0; return; }
       q('#scrub').max = Math.max(0, fr.length - 1);
       const i = Math.min(Math.floor(pos), fr.length - 1), j = Math.min(i + 1, fr.length - 1), t = pos - i;
-      for (const ear of ['L', 'R']) {
-        const a = fr[i].avg[`1|${ear}`] || {}, b = fr[j].avg[`1|${ear}`] || {};
-        const ghost = fr[0].avg[`1|${ear}`] || {};
-        renderChart(q(`#t${ear}`), [{ color: C.blue, dashed: true, data: ghost }, { color: C.blue, data: lerpData(a, b, t) }]);
+      const color = tph === 1 ? C.blue : C.violet;
+      for (const ear of tears()) {
+        const a = fr[i].avg[`${tph}|${ear}`] || {}, b = fr[j].avg[`${tph}|${ear}`] || {};
+        const ghost = fr[0].avg[`${tph}|${ear}`] || {};
+        renderChart(q(`#t${ear}`), [{ color, dashed: true, data: ghost }, { color, data: lerpData(a, b, t) }]);
       }
       const near = fr[Math.round(pos)] || fr[0];
       q('#tlabel').textContent = `${monthLabel(near.month)} · ${near.count} ${near.count === 1 ? 'medición' : 'mediciones'}. La línea discontinua es el primer mes.`;
@@ -228,6 +259,10 @@ async function history() {
       if (pos >= frames().length - 1) pos = 0;
       playing = true; q('#play').textContent = 'Pausar'; last = performance.now(); raf = requestAnimationFrame(step);
     });
+    q('#tseg').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+      tph = +b.dataset.p; pos = 0; playing = false; cancelAnimationFrame(raf); q('#play').textContent = 'Reproducir';
+      q('#tseg').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); drawTrend();
+    }));
     q('#scrub').addEventListener('input', (e) => { pos = +e.target.value; drawTrend(); });
     q('#exp').addEventListener('click', async () => {
       const a = document.createElement('a');

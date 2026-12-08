@@ -10,6 +10,14 @@ test('summarize promedia repeticiones por oído y frecuencia', () => {
   const s = summarize(mk(NOW, -40));
   assert.equal(s['1|L'][1000], -41); assert.equal(s['1|R'][1000], -20);
 });
+test('summarize ignora estímulos inválidos y sesiones parciales funcionan', () => {
+  const s = { startedAt: NOW, errors: 1, phases: [{ phase: 2, trials: [
+    { ear: 'L', freq: 1000, level: -30 }, { ear: 'L', freq: 1000, level: null, invalid: true }, { ear: 'L', freq: 2000, level: null, invalid: true }] }] };
+  const sm = summarize(s);
+  assert.deepEqual(Object.keys(sm), ['2|L']); assert.equal(sm['2|L'][1000], -30); assert.equal(2000 in sm['2|L'], false);
+  const avg = averageSessions([s, mk(NOW, -40)]);
+  assert.equal(avg['2|L'][1000], -30); assert.equal(avg['1|L'][1000], -41);
+});
 test('averageSessions promedia entre sesiones', () => {
   const a = averageSessions([mk(NOW, -40), mk(NOW, -30)]);
   assert.equal(a['1|L'][1000], -36);
